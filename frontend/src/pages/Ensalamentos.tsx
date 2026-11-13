@@ -35,6 +35,12 @@ interface Ensalamento {
   status: string;
 }
 
+interface jsPDFComTabela extends jsPDF {
+  lastAutoTable: {
+    finalY: number;
+  };
+}
+
 const DIAS_DA_SEMANA: Record<string, string> = {
   MONDAY: 'Segunda-feira',
   TUESDAY: 'Terça-feira',
@@ -45,12 +51,40 @@ const DIAS_DA_SEMANA: Record<string, string> = {
   SUNDAY: 'Domingo'
 };
 
+const ORDEM_DIAS = [
+  'MONDAY',
+  'TUESDAY',
+  'WEDNESDAY',
+  'THURSDAY',
+  'FRIDAY',
+  'SATURDAY',
+  'SUNDAY'
+];
+
 export const Ensalamentos = () => {
   const [periodos, setPeriodos] = useState<PeriodoLetivo[]>([]);
   const [periodoSelecionado, setPeriodoSelecionado] = useState('');
   const [ensalamentos, setEnsalamentos] = useState<Ensalamento[]>([]);
+  const [cursoSelecionado, setCursoSelecionado] = useState('TODOS');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+
+  // Identificar os cursos presentes nos ensalamentos consultados
+  const cursos = Array.from(
+    new Set(
+      ensalamentos
+        .map(item => item.curso?.trim())
+        .filter((curso): curso is string => Boolean(curso))
+    )
+  ).sort();
+
+  // Aplicar o filtro de curso às reservas exibidas na tabela e exportadas no PDF.
+  // Assim, os dois elementos sempre utilizam exatamente a mesma lista.
+  const ensalamentosFiltrados = cursoSelecionado === 'TODOS'
+    ? ensalamentos
+    : ensalamentos.filter(
+        item => item.curso?.trim() === cursoSelecionado
+      );
 
   useEffect(() => {
     const carregarPeriodos = async () => {
@@ -69,6 +103,7 @@ export const Ensalamentos = () => {
   const consultarEnsalamentos = async (periodoId: string) => {
     setPeriodoSelecionado(periodoId);
     setEnsalamentos([]);
+    setCursoSelecionado('TODOS');
     setErro('');
 
     if (!periodoId) return;
@@ -108,70 +143,156 @@ export const Ensalamentos = () => {
       p => String(p.id) === periodoSelecionado
     );
 
+    if (ensalamentosFiltrados.length === 0) {
+      alert('Não existem ensalamentos para este curso.');
+      return;
+    }
+
     const documento = new jsPDF({
       orientation: 'landscape',
       unit: 'mm',
       format: 'a4'
     });
 
+    // Cabeçalho do relatório
     documento.setFontSize(16);
+    documento.setFont('helvetica', 'bold');
     documento.text('Relatório de Ensalamento', 14, 15);
 
     documento.setFontSize(10);
+    documento.setFont('helvetica', 'normal');
+
     documento.text(`Período: ${periodo?.nome || ''}`, 14, 23);
 
     documento.text(
-      `Data de início: ${periodo?.dataInicio || ''}  |  Data de término: ${periodo?.dataFim || ''}`,
+      `Data de início: ${periodo?.dataInicio || ''} | Data de término: ${periodo?.dataFim || ''}`,
       14,
       29
     );
 
     documento.text(
-      `Total de reservas aprovadas: ${ensalamentos.length}`,
+      `Total de reservas aprovadas: ${ensalamentosFiltrados.length}`,
       14,
       35
     );
 
-    autoTable(documento, {
-      startY: 41,
-      head: [[
-        'Dia',
-        'Horário',
-        'Disciplina',
-        'Professor',
-        'Curso',
-        'Turma',
-        'Sala',
-        'Campus',
-        'Alunos'
-      ]],
-      body: ensalamentos.map(item => [
-        DIAS_DA_SEMANA[item.diaDaSemana] || item.diaDaSemana,
-        `${item.horarioInicio} - ${item.horarioFim}`,
-        item.disciplina,
-        item.professor,
-        item.curso,
-        item.turma
-          ? `${item.turma}${item.grupo ? ` - ${item.grupo}` : ''}`
-          : 'Não informada',
-        item.sala,
-        item.campus,
-        String(item.quantidadeAlunos)
-      ]),
-      styles: {
-        fontSize: 8,
-        cellPadding: 2
-      },
-      headStyles: {
-        fillColor: [0, 78, 100]
-      },
-      theme: 'grid'
+    let posicaoY = 43;
+
+    // Agrupar reservas por curso
+    const cursosAgrupados = new Map<string, Ensalamento[]>();
+
+    ensalamentosFiltrados.forEach(item => {
+      const curso = item.curso?.trim() || 'Curso não informado';
+
+      if (!cursosAgrupados.has(curso)) {
+        cursosAgrupados.set(curso, []);
+      }
+
+      cursosAgrupados.get(curso)!.push(item);
     });
 
+    // Percorrer cada curso
+    cursosAgrupados.forEach((reservasCurso, curso) => {
+
+      // Verificar se há espaço para o título do curso
+      if (posicaoY > 175) {
+        documento.addPage();
+        posicaoY = 20;
+      }
+
+      documento.setFontSize(13);
+      documento.setFont('helvetica', 'bold');
+      documento.text(`Curso: ${curso}`, 14, posicaoY);
+
+      posicaoY += 8;
+
+      // Agrupar reservas por turma e grupo
+      const turmasAgrupadas = new Map<string, Ensalamento[]>();
+
+      reservasCurso.forEach(item => {
+        const turma = item.turma?.trim() || 'Turma não informada';
+        const grupo = item.grupo?.trim() || 'Grupo não informado';
+
+        const identificacao = `${turma} - ${grupo}`;
+
+        if (!turmasAgrupadas.has(identificacao)) {
+          turmasAgrupadas.set(identificacao, []);
+        }
+
+        turmasAgrupadas.get(identificacao)!.push(item);
+      });
+
+      // Percorrer cada turma
+      turmasAgrupadas.forEach((reservasTurma, turma) => {
+
+        if (posicaoY > 165) {
+          documento.addPage();
+          posicaoY = 20;
+        }
+
+        documento.setFontSize(10);
+        documento.setFont('helvetica', 'bold');
+        documento.text(`Turma: ${turma}`, 14, posicaoY);
+
+        posicaoY += 4;
+
+        // Ordenar reservas por dia da semana e horário
+        const reservasOrdenadas = [...reservasTurma].sort((a, b) => {
+          const diferencaDia =
+            ORDEM_DIAS.indexOf(a.diaDaSemana) -
+            ORDEM_DIAS.indexOf(b.diaDaSemana);
+
+          if (diferencaDia !== 0) {
+            return diferencaDia;
+          }
+
+          return a.horarioInicio.localeCompare(b.horarioInicio);
+        });
+
+        autoTable(documento, {
+          startY: posicaoY,
+          head: [[
+            'Dia',
+            'Horário',
+            'Disciplina',
+            'Professor',
+            'Sala',
+            'Campus',
+            'Alunos'
+          ]],
+          body: reservasOrdenadas.map(item => [
+            DIAS_DA_SEMANA[item.diaDaSemana] || item.diaDaSemana,
+            `${item.horarioInicio.slice(0, 5)} - ${item.horarioFim.slice(0, 5)}`,
+            item.disciplina,
+            item.professor,
+            item.sala,
+            item.campus,
+            String(item.quantidadeAlunos)
+          ]),
+          styles: {
+            fontSize: 8,
+            cellPadding: 2
+          },
+          headStyles: {
+            fillColor: [0, 78, 100]
+          },
+          theme: 'grid'
+        });
+
+        // Atualizar posição após a tabela
+        posicaoY = (documento as jsPDFComTabela).lastAutoTable.finalY + 10;
+      });
+    });
+
+    // Nome do arquivo
     const nomeArquivo = (periodo?.nome || 'periodo')
       .replace(/[^a-zA-Z0-9]/g, '_');
 
-    documento.save(`Ensalamento_${nomeArquivo}.pdf`);
+    const nomeCurso = cursoSelecionado === 'TODOS'
+      ? 'Todos_Cursos'
+      : cursoSelecionado.replace(/[^a-zA-Z0-9]/g, '_');
+
+    documento.save(`Ensalamento_${nomeArquivo}_${nomeCurso}.pdf`);
   };
 
   return (
@@ -203,6 +324,31 @@ export const Ensalamentos = () => {
             </option>
           ))}
         </select>
+
+        {periodoSelecionado && !carregando && ensalamentos.length > 0 && (
+          <>
+            <div
+              className="tags-section-title"
+              style={{ marginTop: '1rem' }}
+            >
+              Filtrar por curso (opcional)
+            </div>
+
+            <select
+              className="form-input"
+              value={cursoSelecionado}
+              onChange={e => setCursoSelecionado(e.target.value)}
+            >
+              <option value="TODOS">Todos os cursos</option>
+
+              {cursos.map(curso => (
+                <option key={curso} value={curso}>
+                  {curso}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
       </div>
 
       {erro && (
@@ -229,7 +375,7 @@ export const Ensalamentos = () => {
               gap: '1rem'
             }}
           >
-            <h3>Reservas Aprovadas ({ensalamentos.length})</h3>
+            <h3>Reservas Aprovadas ({ensalamentosFiltrados.length})</h3>
 
             <button
               className="btn btn-success"
@@ -240,11 +386,12 @@ export const Ensalamentos = () => {
             </button>
           </div>
 
-          {ensalamentos.length === 0 ? (
+          {ensalamentosFiltrados.length === 0 ? (
             <div className="empty-state">
               <p>
-                Nenhuma reserva aprovada encontrada para
-                este período.
+                {cursoSelecionado === 'TODOS'
+                  ? 'Nenhuma reserva aprovada encontrada para este período.'
+                  : 'Nenhuma reserva aprovada encontrada para o curso selecionado.'}
               </p>
             </div>
           ) : (
@@ -281,29 +428,36 @@ export const Ensalamentos = () => {
                 </thead>
 
                 <tbody>
-                  {ensalamentos.map(item => (
+                  {ensalamentosFiltrados.map(item => (
                     <tr key={item.reservaId}>
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {DIAS_DA_SEMANA[item.diaDaSemana] || item.diaDaSemana}
                       </td>
+
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                        {item.horarioInicio} - {item.horarioFim}
+                        {item.horarioInicio.slice(0, 5)} - {item.horarioFim.slice(0, 5)}
                       </td>
+
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {item.disciplina}
                       </td>
+
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {item.professor}
                       </td>
+
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {item.turma || '—'}
                       </td>
+
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {item.sala}
                       </td>
+
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {item.campus}
                       </td>
+
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {item.quantidadeAlunos}
                       </td>

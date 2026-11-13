@@ -3,10 +3,13 @@ package com.example.demo.service;
 import com.example.demo.dto.UsuarioRequestDTO;
 import com.example.demo.dto.UsuarioResponseDTO;
 import com.example.demo.model.Usuario;
+import com.example.demo.model.enums.Campus;
 import com.example.demo.repository.UsuarioRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import com.example.demo.dto.TrocarSenhaDTO;
+import com.example.demo.model.enums.Curso;
+import java.util.Arrays;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -34,14 +37,31 @@ public class UsuarioService {
         usuario.setSenha(passwordEncoder.encode(dto.getSenha())); // Encriptação da senha!
         usuario.setRole(dto.getRole());
 
-        //se for gestor, guarda o campus, se for coordenador, guarda o curso.
+
+        //se for gestor, valida e guarda o campus.
         if ("GESTOR".equals(dto.getRole())) {
+            boolean campusValido = Arrays.stream(Campus.values())
+                    .anyMatch(c -> c.getNome().equals(dto.getCampus()));
+
+            if (!campusValido) {
+                throw new IllegalArgumentException("Campus inválido ou não cadastrado.");
+            }
+
             usuario.setCampus(dto.getCampus());
             usuario.setCurso(null);
-        } else {
+
+        } else if ("COORDENADOR".equals(dto.getRole())) {
+
+            boolean cursoValido = Arrays.stream(Curso.values())
+                    .anyMatch(c -> c.getNome().equals(dto.getCurso()));
+
+            if (!cursoValido)
+                throw new IllegalArgumentException("Curso inválido ou não cadastrado.");
+
             usuario.setCurso(dto.getCurso());
             usuario.setCampus(null);
-        }
+        } else
+            throw new IllegalArgumentException("Papel de usuário inválido.");
 
         Usuario salvo = usuarioRepository.save(usuario);
         return mapToResponse(salvo);
