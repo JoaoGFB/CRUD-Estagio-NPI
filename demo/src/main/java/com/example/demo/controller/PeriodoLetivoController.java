@@ -27,6 +27,16 @@ public class PeriodoLetivoController {
         return ResponseEntity.ok(periodoLetivoService.listarTodos());
     }
 
+    @GetMapping("/ativos")
+    public ResponseEntity<List<PeriodoLetivo>> listarAtivos() {
+        return ResponseEntity.ok(periodoLetivoService.listarAtivos());
+    }
+
+    @GetMapping("/historico")
+    public ResponseEntity<List<PeriodoLetivo>> listarHistorico() {
+        return ResponseEntity.ok(periodoLetivoService.listarHistorico());
+    }
+
     @PostMapping
     public ResponseEntity<?> criar(
             @RequestBody PeriodoLetivo periodo,

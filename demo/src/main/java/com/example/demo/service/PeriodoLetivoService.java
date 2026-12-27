@@ -82,6 +82,18 @@ public class PeriodoLetivoService {
         return periodo;
     }
 
+    @Transactional
+    public List<PeriodoLetivo> listarAtivos() {
+        encerrarExpirados();
+        return periodoLetivoRepository.findByAtivoTrue();
+    }
+
+    @Transactional
+    public List<PeriodoLetivo> listarHistorico() {
+        encerrarExpirados();
+        return periodoLetivoRepository.findByAtivoFalse();
+    }
+
     private PeriodoLetivo buscarPorId(Long id) {
         return periodoLetivoRepository.findById(id)
                 .orElseThrow(() ->

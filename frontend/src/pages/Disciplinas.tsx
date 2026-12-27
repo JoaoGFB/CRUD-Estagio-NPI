@@ -120,9 +120,20 @@ export const Disciplinas = () => {
   const iniciarEdicao = (disciplina: Disciplina) => {
     setIdEditando(disciplina.id);
     setValue('nome', disciplina.nome);
-    setValue('numeroAlunos', disciplina.numeroAlunos);
-    setValue('turmaId', disciplina.turmaId ? String(disciplina.turmaId) : '');
-    
+    //setValue('numeroAlunos', disciplina.numeroAlunos);
+    //setValue('turmaId', disciplina.turmaId ? String(disciplina.turmaId) : '');
+    const turmaAssociada = turmas.find(
+  turma => turma.id === disciplina.turmaId
+);
+
+setValue('turmaId', disciplina.turmaId ? String(disciplina.turmaId) : '');
+
+setValue(
+  'numeroAlunos',
+  turmaAssociada ? turmaAssociada.capacidade : disciplina.numeroAlunos
+);
+
+
     //mapeia o professorId baseado no nome que veio do DTO
     const profEncontrado = professores.find(p => p.nome === disciplina.nomeProfessor);
     setValue('professorId', profEncontrado ? String(profEncontrado.id) : '');
@@ -310,14 +321,32 @@ const periodoAceitaReservas = (periodo: PeriodoLetivo) => {
 
             <div>
               <label className="form-label" style={{ marginBottom: '0.5rem' }}>Turma (opcional)</label>
-              <select className="form-input" {...register('turmaId')} defaultValue="">
-                <option value="">Sem turma (evento ou atividade isolada)</option>
-                {turmas.map(turma => (
-                  <option key={turma.id} value={turma.id}>
-                    {turma.nome} — Código {turma.codigoDisciplina} — Grupo {turma.grupoDisciplina} — {turma.capacidade} alunos
-                  </option>
-                ))}
-              </select>
+              <select
+  className="form-input"
+  {...register('turmaId', {
+    onChange: (e) => {
+      const turmaSelecionada = turmas.find(
+        turma => turma.id === Number(e.target.value)
+      );
+
+      if (turmaSelecionada) {
+        setValue('numeroAlunos', turmaSelecionada.capacidade, {
+          shouldValidate: true,
+          shouldDirty: true
+        });
+      }
+    }
+  })}
+  defaultValue=""
+>
+  <option value="">Sem turma (evento ou atividade isolada)</option>
+
+  {turmas.map(turma => (
+    <option key={turma.id} value={turma.id}>
+      {turma.nome} — Código {turma.codigoDisciplina} — Grupo {turma.grupoDisciplina} — {turma.capacidade} alunos
+    </option>
+  ))}
+</select>
               <small style={{ color: 'var(--ink-400)', display: 'block', marginTop: '6px' }}>
                 Quando uma turma for selecionada, sua capacidade será usada para filtrar as salas. Sem turma, será usada a quantidade de alunos informada acima.
               </small>

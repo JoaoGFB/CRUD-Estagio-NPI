@@ -69,7 +69,10 @@ export const Ensalamentos = () => {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
 
-  // Identificar os cursos presentes nos ensalamentos consultados
+  const [abaSelecionada, setAbaSelecionada] =
+    useState<'atual' | 'historico'>('atual');
+
+  // Identificar os cursos presentes nos ensalamentos consultados.
   const cursos = Array.from(
     new Set(
       ensalamentos
@@ -78,27 +81,42 @@ export const Ensalamentos = () => {
     )
   ).sort();
 
-  // Aplicar o filtro de curso às reservas exibidas na tabela e exportadas no PDF.
-  // Assim, os dois elementos sempre utilizam exatamente a mesma lista.
+  // Aplicar o filtro de curso à tabela e ao PDF.
   const ensalamentosFiltrados = cursoSelecionado === 'TODOS'
     ? ensalamentos
     : ensalamentos.filter(
         item => item.curso?.trim() === cursoSelecionado
       );
 
+  // Carregar períodos de acordo com a aba selecionada.
   useEffect(() => {
     const carregarPeriodos = async () => {
       try {
-        const response = await api.get('/periodos-letivos');
+        setErro('');
+        setPeriodoSelecionado('');
+        setEnsalamentos([]);
+        setCursoSelecionado('TODOS');
+
+        setCarregando(true);
+
+        const endpoint = abaSelecionada === 'atual'
+          ? '/periodos-letivos/ativos'
+          : '/periodos-letivos/historico';
+
+        const response = await api.get(endpoint);
+
         setPeriodos(response.data);
       } catch (error) {
         console.error('Erro ao carregar períodos:', error);
         setErro('Não foi possível carregar os períodos letivos.');
+        setPeriodos([]);
+      } finally {
+        setCarregando(false);
       }
     };
 
     carregarPeriodos();
-  }, []);
+  }, [abaSelecionada]);
 
   const consultarEnsalamentos = async (periodoId: string) => {
     setPeriodoSelecionado(periodoId);
@@ -134,7 +152,7 @@ export const Ensalamentos = () => {
   };
 
   const gerarPDF = () => {
-    if (ensalamentos.length === 0) {
+    if (ensalamentosFiltrados.length === 0) {
       alert('Não existem ensalamentos para exportar.');
       return;
     }
@@ -143,18 +161,13 @@ export const Ensalamentos = () => {
       p => String(p.id) === periodoSelecionado
     );
 
-    if (ensalamentosFiltrados.length === 0) {
-      alert('Não existem ensalamentos para este curso.');
-      return;
-    }
-
     const documento = new jsPDF({
       orientation: 'landscape',
       unit: 'mm',
       format: 'a4'
     });
 
-    // Cabeçalho do relatório
+    // Cabeçalho do relatório.
     documento.setFontSize(16);
     documento.setFont('helvetica', 'bold');
     documento.text('Relatório de Ensalamento', 14, 15);
@@ -178,7 +191,7 @@ export const Ensalamentos = () => {
 
     let posicaoY = 43;
 
-    // Agrupar reservas por curso
+    // Agrupar reservas por curso.
     const cursosAgrupados = new Map<string, Ensalamento[]>();
 
     ensalamentosFiltrados.forEach(item => {
@@ -191,10 +204,8 @@ export const Ensalamentos = () => {
       cursosAgrupados.get(curso)!.push(item);
     });
 
-    // Percorrer cada curso
+    // Percorrer cada curso.
     cursosAgrupados.forEach((reservasCurso, curso) => {
-
-      // Verificar se há espaço para o título do curso
       if (posicaoY > 175) {
         documento.addPage();
         posicaoY = 20;
@@ -206,7 +217,7 @@ export const Ensalamentos = () => {
 
       posicaoY += 8;
 
-      // Agrupar reservas por turma e grupo
+      // Agrupar reservas por turma e grupo.
       const turmasAgrupadas = new Map<string, Ensalamento[]>();
 
       reservasCurso.forEach(item => {
@@ -222,9 +233,8 @@ export const Ensalamentos = () => {
         turmasAgrupadas.get(identificacao)!.push(item);
       });
 
-      // Percorrer cada turma
+      // Percorrer cada turma.
       turmasAgrupadas.forEach((reservasTurma, turma) => {
-
         if (posicaoY > 165) {
           documento.addPage();
           posicaoY = 20;
@@ -236,7 +246,7 @@ export const Ensalamentos = () => {
 
         posicaoY += 4;
 
-        // Ordenar reservas por dia da semana e horário
+        // Ordenar reservas por dia da semana e horário.
         const reservasOrdenadas = [...reservasTurma].sort((a, b) => {
           const diferencaDia =
             ORDEM_DIAS.indexOf(a.diaDaSemana) -
@@ -279,12 +289,11 @@ export const Ensalamentos = () => {
           theme: 'grid'
         });
 
-        // Atualizar posição após a tabela
         posicaoY = (documento as jsPDFComTabela).lastAutoTable.finalY + 10;
       });
     });
 
-    // Nome do arquivo
+    // Nome do arquivo.
     const nomeArquivo = (periodo?.nome || 'periodo')
       .replace(/[^a-zA-Z0-9]/g, '_');
 
@@ -292,7 +301,13 @@ export const Ensalamentos = () => {
       ? 'Todos_Cursos'
       : cursoSelecionado.replace(/[^a-zA-Z0-9]/g, '_');
 
-    documento.save(`Ensalamento_${nomeArquivo}_${nomeCurso}.pdf`);
+    const tipoRelatorio = abaSelecionada === 'historico'
+      ? 'Historico'
+      : 'Atual';
+
+    documento.save(
+      `Ensalamento_${tipoRelatorio}_${nomeArquivo}_${nomeCurso}.pdf`
+    );
   };
 
   return (
@@ -300,27 +315,57 @@ export const Ensalamentos = () => {
       <div className="page-header">
         <h2>Consulta de Ensalamentos</h2>
         <p>
-          Consulte as reservas aprovadas e gere o relatório
-          definitivo de ensalamento por período letivo.
+          Consulte as reservas aprovadas, visualize os ensalamentos
+          e gere relatórios por período letivo.
         </p>
+      </div>
+
+      {/* Abas de consulta */}
+      <div style={{
+        display: 'flex',
+        gap: '10px',
+        marginBottom: '1.5rem',
+        flexWrap: 'wrap'
+      }}>
+        <button
+          type="button"
+          className={`btn ${abaSelecionada === 'atual' ? 'btn-success' : 'btn-secondary'}`}
+          onClick={() => setAbaSelecionada('atual')}
+        >
+          Ensalamento Atual
+        </button>
+
+        <button
+          type="button"
+          className={`btn ${abaSelecionada === 'historico' ? 'btn-success' : 'btn-secondary'}`}
+          onClick={() => setAbaSelecionada('historico')}
+        >
+          Histórico
+        </button>
       </div>
 
       <div className="tag-add-panel" style={{ marginBottom: '2rem' }}>
         <div className="tags-section-title">
-          Selecionar período letivo
+          {abaSelecionada === 'atual'
+            ? 'Selecionar período em andamento'
+            : 'Consultar períodos encerrados'}
         </div>
 
         <select
           className="form-input"
           value={periodoSelecionado}
           onChange={e => consultarEnsalamentos(e.target.value)}
+          disabled={carregando}
         >
-          <option value="">Selecione um período...</option>
+          <option value="">
+            {abaSelecionada === 'atual'
+              ? 'Selecione um período...'
+              : 'Selecione um período encerrado...'}
+          </option>
 
           {periodos.map(periodo => (
             <option key={periodo.id} value={periodo.id}>
               {periodo.nome}
-              {!periodo.ativo ? ' (Encerrado)' : ''}
             </option>
           ))}
         </select>
@@ -375,12 +420,14 @@ export const Ensalamentos = () => {
               gap: '1rem'
             }}
           >
-            <h3>Reservas Aprovadas ({ensalamentosFiltrados.length})</h3>
+            <h3>
+              Reservas Aprovadas ({ensalamentosFiltrados.length})
+            </h3>
 
             <button
               className="btn btn-success"
               onClick={gerarPDF}
-              disabled={ensalamentos.length === 0}
+              disabled={ensalamentosFiltrados.length === 0}
             >
               Exportar PDF
             </button>
@@ -428,7 +475,7 @@ export const Ensalamentos = () => {
                 </thead>
 
                 <tbody>
-                  {ensalamentosFiltrados.map(item => (
+                  {ensalamentosFiltrados.map((item: Ensalamento) => (
                     <tr key={item.reservaId}>
                       <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
                         {DIAS_DA_SEMANA[item.diaDaSemana] || item.diaDaSemana}
@@ -442,37 +489,51 @@ export const Ensalamentos = () => {
                         {item.disciplina}
                       </td>
 
-                      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                        {item.professor}
-                      </td>
+      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+        {item.professor}
+      </td>
 
-                      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                        {item.turma || '—'}
-                      </td>
+      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+        {item.turma || '—'}
+      </td>
 
-                      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                        {item.sala}
-                      </td>
+      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+        {item.sala}
+      </td>
 
-                      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                        {item.campus}
-                      </td>
+      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+        {item.campus}
+      </td>
 
-                      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
-                        {item.quantidadeAlunos}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
+      <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+        {item.quantidadeAlunos}
+      </td>
+    </tr>
+  ))}
+</tbody>
               </table>
             </div>
           )}
         </div>
       )}
 
-      {!periodoSelecionado && !erro && (
+      {!periodoSelecionado && !erro && !carregando && (
         <div className="empty-state">
-          <p>Selecione um período para consultar o ensalamento.</p>
+          <p>
+            {abaSelecionada === 'atual'
+              ? 'Selecione um período em andamento para consultar o ensalamento.'
+              : 'Selecione um período encerrado para consultar o histórico.'}
+          </p>
+        </div>
+      )}
+
+      {!carregando && periodos.length === 0 && !erro && (
+        <div className="empty-state">
+          <p>
+            {abaSelecionada === 'atual'
+              ? 'Não existem períodos em andamento.'
+              : 'Ainda não existem períodos encerrados no histórico.'}
+          </p>
         </div>
       )}
     </div>
